@@ -1,0 +1,1563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="description" content="The Pitch by Baz: a free football game you play on your phone.">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#000000" />
+<title>THE PITCH v1.1.0 — By Baz</title>
+<meta name="claude:search" content="The Pitch is a top-down football game by Baz for touch screens. Pick two teams, a match format, difficulty and length, then pass and shoot with on-screen controls.">
+<style>
+  :root {
+    --bg: #07110d;
+    --panel: rgba(11, 23, 18, 0.92);
+    --line: rgba(255, 255, 255, 0.14);
+    --text: #f3f7f4;
+    --muted: #9eb3a7;
+    --gold: #f5c451;
+    --home: #004d98;
+    --away: #f8fafc;
+    --ok: #22c55e;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #000000; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    touch-action: none;
+  }
+  #app { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--bg); }
+  canvas#game { display: block; width: 100%; height: 100%; }
+
+  /* 3-column mobile-first HUD */
+  #hud {
+    position: absolute; inset: 0; pointer-events: none; z-index: 10;
+    padding: calc(10px + var(--safe-top)) 12px calc(12px + var(--safe-bottom));
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .hud-top {
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 8px;
+  }
+  .hud-left { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .hud-right { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .pill, .btn-hud {
+    pointer-events: auto; background: var(--panel); border: 1px solid var(--line);
+    color: var(--text); border-radius: 12px; padding: 7px 11px; font-size: 12px;
+    font-weight: 700; letter-spacing: 0.04em; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn-hud { cursor: pointer; }
+  .btn-hud:active { transform: scale(0.96); }
+
+  .scoreboard {
+    display: inline-flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 7px 13px; font-weight: 800; font-size: 14px; white-space: nowrap;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 1px solid rgba(255,255,255,0.45); }
+  .score-num { font-size: 17px; color: var(--gold); min-width: 14px; text-align: center; }
+  .clock { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+
+  .stamina-wrap { width: 126px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 5px 8px; }
+  .stamina-label { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-bottom: 3px; font-weight: 700; }
+  .stamina-bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .stamina-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #22c55e, #a3e635); transition: width 0.08s linear; }
+
+  /* Controls */
+  .hud-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .pad-cluster { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: auto; }
+  .row-mini { display: flex; gap: 10px; }
+  .row-main { display: flex; gap: 12px; align-items: center; }
+  .ctrl-btn {
+    border: 2px solid rgba(255,255,255,0.22); color: #fff; font-weight: 800;
+    border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; touch-action: none; position: relative; overflow: hidden;
+  }
+  .ctrl-btn:active, .ctrl-btn.active { transform: scale(0.93); filter: brightness(1.15); }
+  .btn-sw { width: 54px; height: 54px; background: rgba(217, 119, 6, 0.88); font-size: 12px; }
+  .btn-run { width: 58px; height: 58px; background: rgba(22, 163, 74, 0.88); font-size: 12px; }
+  .btn-pass { width: 76px; height: 76px; background: rgba(2, 132, 199, 0.9); font-size: 13px; }
+  .btn-shoot { width: 84px; height: 84px; background: rgba(225, 29, 72, 0.92); font-size: 13px; }
+  .ctrl-sub { font-size: 9px; opacity: 0.85; letter-spacing: 0.04em; margin-top: 2px; }
+
+  /* Center banner */
+  #banner {
+    position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+    background: rgba(6, 14, 10, 0.9); border: 1px solid rgba(245, 196, 81, 0.55);
+    color: var(--gold); padding: 12px 26px; border-radius: 14px; font-weight: 900;
+    font-size: clamp(19px, 4.5vw, 32px); letter-spacing: 0.14em; text-transform: uppercase;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 15; text-align: center;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+  }
+  #banner.show { opacity: 1; }
+
+  /* Base overlay */
+  .overlay {
+    position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: calc(20px + var(--safe-top)) 20px calc(24px + var(--safe-bottom));
+    background: radial-gradient(circle at 50% 35%, rgba(20, 56, 40, 0.96), rgba(5, 12, 9, 0.99));
+    transition: opacity 1.2s ease-in-out, transform 1.2s ease-in-out;
+  }
+  .overlay.leaving {
+    opacity: 0;
+    transform: translateY(-18px) scale(1.04);
+    pointer-events: none;
+  }
+  .hidden { display: none !important; }
+
+  #win-show {
+    position: absolute; inset: 0; z-index: 35; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px; text-align: center; overflow: hidden; font-weight: 900;
+    background: radial-gradient(circle, rgba(245,196,81,0.45), rgba(0,0,0,0.96) 70%);
+    animation: winFlash 0.6s ease-out;
+  }
+  .win-end { font-size: 22px; letter-spacing: 0.4em; color: #fff; }
+  #win-name { font-size: clamp(36px, 12vw, 84px); color: var(--gold); text-shadow: 0 0 36px rgba(245,196,81,0.9); margin-top: 16px; animation: winSlam 0.9s cubic-bezier(0.2, 1.6, 0.4, 1) 0.5s both, winPulse 1s ease-in-out 1.4s infinite; }
+  @keyframes winFlash { from { filter: brightness(4); } to { filter: brightness(1); } }
+  @keyframes winSlam { from { opacity: 0; transform: scale(3); } to { opacity: 1; transform: scale(1); } }
+  @keyframes winPulse { 50% { transform: scale(1.07); } }
+
+  /* STAGE 1: Pure black + white spotlight "FEEL THE GAME" */
+  #feel-intro {
+    z-index: 40;
+    background: #000000;
+    transition: opacity 0.7s ease-in-out;
+    overflow: hidden;
+  }
+  #feel-intro.leaving {
+    opacity: 0;
+    transform: none;
+    pointer-events: none;
+  }
+  .feel-spotlight {
+    position: absolute;
+    width: min(560px, 115vw);
+    height: min(560px, 115vw);
+    border-radius: 50%;
+    background: radial-gradient(circle,
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(255, 255, 255, 0.38) 28%,
+      rgba(255, 255, 255, 0.09) 55%,
+      rgba(0, 0, 0, 0) 74%);
+    filter: blur(8px);
+    animation: lightBloom 3s ease-out forwards;
+    pointer-events: none;
+  }
+  @keyframes lightBloom {
+    0% { transform: scale(0.35); opacity: 0; }
+    28% { transform: scale(1.0); opacity: 0.95; }
+    100% { transform: scale(1.12); opacity: 0.85; }
+  }
+  .feel-text {
+    position: relative;
+    z-index: 2;
+    color: #ffffff;
+    font-size: clamp(28px, 7.5vw, 54px);
+    font-weight: 900;
+    letter-spacing: 0.22em;
+    text-align: center;
+    text-shadow: 0 0 28px rgba(255,255,255,0.9), 0 0 70px rgba(255,255,255,0.45);
+    animation: feelReveal 3s ease-out forwards;
+  }
+  @keyframes feelReveal {
+    0% { opacity: 0; transform: scale(0.92); letter-spacing: 0.34em; }
+    25% { opacity: 1; transform: scale(1); letter-spacing: 0.22em; }
+    100% { opacity: 1; transform: scale(1.02); letter-spacing: 0.24em; }
+  }
+
+  /* STAGE 2: Shouting Eagle Splash */
+  #splash {
+    background: radial-gradient(circle at 50% 38%, rgba(245, 196, 81, 0.22) 0%, rgba(16, 48, 34, 0.96) 40%, rgba(4, 10, 8, 0.99) 85%);
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .dust-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .dust {
+    position: absolute; bottom: -12px; width: 3px; height: 3px; border-radius: 50%;
+    background: rgba(245, 196, 81, 0.7);
+    animation: floatDust linear infinite;
+  }
+  @keyframes floatDust {
+    0% { transform: translateY(0) translateX(0); opacity: 0; }
+    15% { opacity: 0.8; }
+    85% { opacity: 0.5; }
+    100% { transform: translateY(-105vh) translateX(26px); opacity: 0; }
+  }
+  .splash-eagle {
+    width: 146px; height: 126px; margin-bottom: 12px;
+    filter: drop-shadow(0 0 22px rgba(245, 196, 81, 0.45));
+    animation: eagleSwoop 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards, pulseEagle 1.8s ease-in-out 0.9s infinite;
+  }
+  @keyframes eagleSwoop {
+    0% { opacity: 0; transform: scale(1.6) translateY(-28px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes pulseEagle { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+  .screech-wave {
+    transform-origin: 100px 46px;
+    animation: waveOut 1.4s ease-out infinite;
+  }
+  .screech-wave.w2 { animation-delay: 0.25s; }
+  .screech-wave.w3 { animation-delay: 0.5s; }
+  @keyframes waveOut {
+    0% { opacity: 0.95; transform: scale(0.82); }
+    100% { opacity: 0; transform: scale(1.38); }
+  }
+  .splash-title {
+    font-size: 34px; font-weight: 900; letter-spacing: 0.18em; color: var(--gold);
+    text-shadow: 0 4px 20px rgba(0,0,0,0.6);
+  }
+  .splash-sub { color: var(--muted); font-size: 13px; letter-spacing: 0.28em; margin-top: 6px; }
+  .splash-hint { color: rgba(245, 196, 81, 0.72); font-size: 11px; letter-spacing: 0.14em; margin-top: 10px; }
+
+  .splash-progress-wrap {
+    width: min(280px, 76vw); height: 6px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(245, 196, 81, 0.28);
+    overflow: hidden; margin-top: 24px;
+  }
+  .splash-progress-fill {
+    width: 0%; height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #f5c451, #fde68a);
+    transition: width 5s linear;
+  }
+  .splash-progress-fill.go { width: 100%; }
+
+  .skip-btn {
+    position: absolute; bottom: calc(28px + var(--safe-bottom)); left: 50%;
+    transform: translateX(-50%); background: rgba(11, 23, 18, 0.88);
+    border: 1px solid var(--line); color: var(--muted); padding: 10px 22px;
+    border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: 0.12em;
+    cursor: pointer; white-space: nowrap;
+  }
+  .skip-btn:active { transform: translateX(-50%) scale(0.96); }
+
+  /* Cards & Menu */
+  .card {
+    width: 100%; max-width: 450px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 13px;
+    max-height: 92vh; overflow-y: auto;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .card { touch-action: pan-y; }
+  .brand-row { display: flex; justify-content: space-between; align-items: center; }
+  .brand-name { font-size: 25px; font-weight: 900; letter-spacing: 0.08em; }
+  .ver-badge { font-size: 11px; font-weight: 800; color: var(--gold); background: rgba(245,196,81,0.14); border: 1px solid rgba(245,196,81,0.35); padding: 4px 9px; border-radius: 999px; }
+  .opt-group { display: flex; flex-direction: column; gap: 6px; }
+  .opt-label { font-size: 11px; color: var(--muted); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .opt-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .club-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .opt-btn {
+    background: rgba(255,255,255,0.05); border: 1px solid var(--line); color: var(--text);
+    padding: 9px 8px; border-radius: 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+  }
+  .opt-btn.active { background: rgba(245,196,81,0.2); border-color: var(--gold); color: var(--gold); }
+  .club-swatch { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.65); flex-shrink: 0; }
+  .primary-btn {
+    background: linear-gradient(135deg, #22c55e, #15803d); color: #fff; border: none;
+    border-radius: 14px; padding: 13px; font-size: 15px; font-weight: 900; letter-spacing: 0.08em; cursor: pointer;
+  }
+  .secondary-btn {
+    background: rgba(255,255,255,0.07); color: var(--text); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .checklist { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+
+  #error-banner {
+    position: fixed; left: 10px; right: 10px; bottom: calc(10px + var(--safe-bottom));
+    z-index: 99; background: #7f1d1d; color: #fecaca; border: 1px solid #f87171;
+    border-radius: 12px; padding: 10px 14px; font-size: 12px; font-weight: 700;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div class="hud-top">
+      <div class="hud-left">
+        <button id="btn-pause" class="btn-hud" type="button">II PAUSE</button>
+        <div class="stamina-wrap">
+          <div class="stamina-label"><span>STAMINA</span><span id="stamina-pct">100%</span></div>
+          <div class="stamina-bar"><div id="stamina-fill" class="stamina-fill"></div></div>
+        </div>
+        <div class="pill"><span class="dot" style="background:#22c55e"></span>TOUCH</div>
+      </div>
+
+      <div class="scoreboard">
+        <span class="dot" id="home-dot" style="background:#004d98"></span>
+        <span id="home-tag">BAR</span>
+        <span class="score-num" id="score-home">0</span>
+        <span class="clock" id="match-clock">01:30</span>
+        <span class="score-num" id="score-away">0</span>
+        <span id="away-tag">RMA</span>
+        <span class="dot" id="away-dot" style="background:#f8fafc"></span>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-audio" class="btn-hud" type="button">AUDIO ON</button>
+        <div class="pill" id="ball-pulse">BALL</div>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div style="width:120px;height:120px;pointer-events:none;"></div>
+      <div class="pad-cluster">
+        <div class="row-mini">
+          <button id="btn-sw" class="ctrl-btn btn-sw" type="button">SW</button>
+          <button id="btn-run" class="ctrl-btn btn-run" type="button">RUN</button>
+        </div>
+        <div class="row-main">
+          <button id="btn-pass" class="ctrl-btn btn-pass" type="button">PASS<span class="ctrl-sub">HOLD LOB</span></button>
+          <button id="btn-shoot" class="ctrl-btn btn-shoot" type="button">SHOOT<span class="ctrl-sub">HOLD PWR</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="banner">KICK OFF</div>
+  <div id="win-show" class="hidden"><div class="win-end">GAME END</div><div id="win-name"></div></div>
+
+  <!-- STAGE 1: Pure Black White-Light "FEEL THE GAME" (3 seconds) -->
+  <div id="feel-intro" class="overlay">
+    <div class="feel-spotlight"></div>
+    <div class="feel-text">FEEL THE GAME</div>
+  </div>
+
+  <!-- STAGE 2: Shouting Eagle Splash + 5s Progress + Skip to Menu -->
+  <div id="splash" class="overlay hidden">
+    <div class="dust-layer" id="dust-layer"></div>
+    <svg class="splash-eagle" viewBox="0 0 140 120" fill="none">
+      <path class="screech-wave" d="M104 38 Q116 46 104 54" stroke="#f5c451" stroke-width="2.6" stroke-linecap="round"/>
+      <path class="screech-wave w2" d="M112 31 Q129 46 112 61" stroke="#f5c451" stroke-width="2.6" stroke-linecap="round"/>
+      <path class="screech-wave w3" d="M120 25 Q138 46 120 67" stroke="#f5c451" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M62 12 L70 28 L80 18 L79 34 L118 32 L94 64 L106 96 L62 78 L18 96 L30 64 L6 32 L46 34 L42 16 L54 27 Z"
+            fill="#f5c451" fill-opacity="0.22" stroke="#f5c451" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M62 28 L78 52 L62 100 L46 52 Z" fill="#f5c451"/>
+      <path d="M72 41 L99 44 L84 50 Z" fill="#fde68a" stroke="#07110d" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M72 50 L94 53 L75 56 Z" fill="#d97706" stroke="#07110d" stroke-width="1.4" stroke-linejoin="round"/>
+      <circle cx="67" cy="44" r="4.5" fill="#07110d"/>
+      <circle cx="68.5" cy="42.5" r="1.4" fill="#f5c451"/>
+    </svg>
+    <div class="splash-title">THE PITCH</div>
+    <div class="splash-sub">BY BAZ</div>
+    <div class="splash-hint">TAP SCREEN FOR EAGLE CRY</div>
+    <div class="splash-progress-wrap">
+      <div id="splash-progress" class="splash-progress-fill"></div>
+    </div>
+    <button id="btn-skip-splash" class="skip-btn" type="button">SKIP TO MENU</button>
+  </div>
+
+  <!-- Main Menu with 2x2 Club Pickers -->
+  <div id="menu" class="overlay hidden">
+    <div class="card">
+      <div class="brand-row">
+        <div class="brand-name">THE PITCH</div>
+        <div class="ver-badge">v1.1.0 RC</div>
+      </div>
+
+      <div class="opt-group">
+        <div class="opt-label">Your Team (Home)</div>
+        <div class="club-grid" id="opts-home-club">
+          <button class="opt-btn active" data-val="bar" type="button"><span class="club-swatch" style="background:#004d98"></span>Barcelona</button>
+          <button class="opt-btn" data-val="rma" type="button"><span class="club-swatch" style="background:#f8fafc"></span>Real Madrid</button>
+          <button class="opt-btn" data-val="mci" type="button"><span class="club-swatch" style="background:#6cabdd"></span>Man City</button>
+          <button class="opt-btn" data-val="psg" type="button"><span class="club-swatch" style="background:#1c3d72"></span>Paris</button>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <div class="opt-label">Opponent (Away)</div>
+        <div class="club-grid" id="opts-away-club">
+          <button class="opt-btn" data-val="bar" type="button"><span class="club-swatch" style="background:#004d98"></span>Barcelona</button>
+          <button class="opt-btn active" data-val="rma" type="button"><span class="club-swatch" style="background:#f8fafc"></span>Real Madrid</button>
+          <button class="opt-btn" data-val="mci" type="button"><span class="club-swatch" style="background:#6cabdd"></span>Man City</button>
+          <button class="opt-btn" data-val="psg" type="button"><span class="club-swatch" style="background:#1c3d72"></span>Paris</button>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <div class="opt-label">Match Format</div>
+        <div class="opt-row" id="opts-size">
+          <button class="opt-btn active" data-val="3" type="button">3v3</button>
+          <button class="opt-btn" data-val="4" type="button">4v4</button>
+          <button class="opt-btn" data-val="5" type="button">5v5</button>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <div class="opt-label">Difficulty</div>
+        <div class="opt-row" id="opts-diff">
+          <button class="opt-btn" data-val="easy" type="button">Amateur</button>
+          <button class="opt-btn active" data-val="pro" type="button">Pro</button>
+          <button class="opt-btn" data-val="legend" type="button">Legend</button>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <div class="opt-label">Match Length</div>
+        <div class="opt-row" id="opts-time">
+          <button class="opt-btn" data-val="60" type="button">60s</button>
+          <button class="opt-btn active" data-val="90" type="button">90s</button>
+          <button class="opt-btn" data-val="120" type="button">120s</button>
+        </div>
+      </div>
+
+      <div class="opt-group">
+        <div class="opt-label">Match Ball</div>
+        <div class="club-grid" id="opts-ball">
+          <button class="opt-btn" data-val="classic" type="button">Classic</button>
+          <button class="opt-btn" data-val="champion" type="button">Champion Night</button>
+          <button class="opt-btn" data-val="league" type="button">Top League</button>
+          <button class="opt-btn" data-val="custom" type="button">Custom</button>
+        </div>
+        <label class="opt-label">Custom colour <input id="ball-colour" type="color" value="#ff5a1f"></label>
+      </div>
+
+      <button id="btn-start" class="primary-btn" type="button">KICK OFF MATCH</button>
+    </div>
+  </div>
+
+  <!-- Pause / Full-Time Modal -->
+  <div id="pause-modal" class="overlay hidden">
+    <div class="card">
+      <div class="brand-row">
+        <div class="brand-name" id="pause-title">PAUSED</div>
+        <div class="ver-badge" id="pause-score">0 - 0</div>
+      </div>
+      <p id="pause-summary" style="margin:0;color:var(--muted);font-size:13px;">Match in progress. All controls are 100% touch-ready.</p>
+      <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
+      <button id="btn-restart" class="secondary-btn" type="button">RESTART MATCH</button>
+      <button id="btn-to-menu" class="secondary-btn" type="button">MAIN MENU</button>
+    </div>
+  </div>
+
+  <div id="error-banner" class="hidden"></div>
+</div>
+
+<script>
+(() => {
+  const FIXED_DT = 1 / 60;
+  const PITCH_W = 1200;
+  const PITCH_H = 760;
+  const MARGIN_X = 90;
+  const MARGIN_Y = 85;
+  const GOAL_H = 176;
+
+  const CLUBS = {
+    bar: { id: 'bar', name: 'Barcelona', tag: 'BAR', primary: '#004d98', accent: '#a50044', ring: '#f5c451' },
+    rma: { id: 'rma', name: 'Real Madrid', tag: 'RMA', primary: '#f8fafc', accent: '#d4af37', ring: '#1e293b' },
+    mci: { id: 'mci', name: 'Man City', tag: 'MCI', primary: '#6cabdd', accent: '#1c2c5b', ring: '#ffffff' },
+    psg: { id: 'psg', name: 'Paris', tag: 'PSG', primary: '#1c3d72', accent: '#da291c', ring: '#ffffff' }
+  };
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const errEl = document.getElementById('error-banner');
+
+  const showError = (msg) => {
+    errEl.textContent = 'Runtime notice: ' + msg;
+    errEl.classList.remove('hidden');
+  };
+  window.addEventListener('error', (e) => showError(e.message || 'Script error'));
+
+  const storage = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, String(v)); } catch {} }
+  };
+
+  const sfx = {
+    ctx: null,
+    enabled: storage.get('pitch_audio', '1') === '1',
+    unlock() {
+      if (!this.enabled) return;
+      try {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      } catch {}
+    },
+    tone(freq, dur, type = 'triangle', gainVal = 0.08, slideTo = null) {
+      if (!this.enabled || !this.ctx) return;
+      try {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), now + dur);
+        g.gain.setValueAtTime(gainVal, now);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(now); osc.stop(now + dur + 0.02);
+      } catch {}
+    },
+    eagleCry() {
+      this.unlock();
+      if (!this.enabled || !this.ctx) return;
+      try {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(1950, now);
+        osc.frequency.exponentialRampToValueAtTime(2800, now + 0.14);
+        osc.frequency.exponentialRampToValueAtTime(1250, now + 0.58);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.085, now + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.62);
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(2100, now);
+        filter.Q.setValueAtTime(3.2, now);
+        osc.connect(filter); filter.connect(g); g.connect(this.ctx.destination);
+        osc.start(now); osc.stop(now + 0.65);
+      } catch {}
+    },
+    menuClick(step = 0) { this.unlock(); this.tone(420 + step * 65, 0.06, 'sine', 0.07, 560 + step * 65); },
+    fullTime() {
+      this.unlock();
+      if (!this.enabled || !this.ctx) return;
+      try {
+        // Two short blasts and a long one, with the rattle of a pea whistle
+        [[0, 0.25], [0.4, 0.25], [0.8, 1.0]].forEach(([at, dur]) => {
+          const t = this.ctx.currentTime + at;
+          const osc = this.ctx.createOscillator(), lfo = this.ctx.createOscillator();
+          const depth = this.ctx.createGain(), g = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(2350, t);
+          lfo.frequency.setValueAtTime(38, t);
+          depth.gain.setValueAtTime(140, t);
+          lfo.connect(depth); depth.connect(osc.frequency);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.07, t + 0.02);
+          g.gain.setValueAtTime(0.07, t + dur - 0.05);
+          g.gain.linearRampToValueAtTime(0.001, t + dur);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); lfo.start(t); osc.stop(t + dur); lfo.stop(t + dur);
+        });
+      } catch {}
+    },
+    whistle() { this.unlock(); this.tone(2450, 0.28, 'sine', 0.06, 2220); },
+    touch() { this.unlock(); this.tone(175, 0.055, 'triangle', 0.09, 68); },
+    pass(lob = false) { this.unlock(); this.tone(lob ? 260 : 210, lob ? 0.16 : 0.1, 'triangle', 0.14, lob ? 420 : 85); },
+    shoot(pwr = 0.7) { this.unlock(); this.tone(130 + pwr * 70, 0.22, 'sawtooth', 0.14 + pwr * 0.08, 42); },
+    goal() {
+      this.unlock();
+      this.tone(440, 0.22, 'triangle', 0.12);
+      setTimeout(() => this.tone(554, 0.22, 'triangle', 0.12), 130);
+      setTimeout(() => this.tone(659, 0.45, 'triangle', 0.14), 260);
+    }
+  };
+
+  const savedHome = storage.get('pitch_home_club', 'bar');
+  const savedAway = storage.get('pitch_away_club', 'rma');
+
+  const state = {
+    mode: 'feel', // feel | splash | menu | playing | paused | gameover
+    homeClub: CLUBS[savedHome] ? savedHome : 'bar',
+    awayClub: CLUBS[savedAway] && savedAway !== savedHome ? savedAway : 'rma',
+    size: Number(storage.get('pitch_size', '3')) || 3,
+    diff: storage.get('pitch_diff', 'pro') || 'pro',
+    duration: Number(storage.get('pitch_time', '90')) || 90,
+    timeLeft: 90,
+    scoreHome: 0,
+    scoreAway: 0,
+    lastScorer: null,
+    activeIdx: 0,
+    players: [],
+    fans: [],
+    animTime: 0,
+    ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, angle: 0, owner: -1, cooldown: 0 },
+    trail: [],
+    ref: { x: 0, y: 130 },
+    joystick: { active: false, id: null, ox: 0, oy: 0, cx: 0, cy: 0, dx: 0, dy: 0 },
+    passHold: { active: false, start: 0 },
+    shootHold: { active: false, start: 0, power: 0 },
+    runHeld: false,
+    bannerTimer: 0,
+    resetTimer: 0,
+    cam: { x: 0, y: 0, zoom: 1, shake: 0 },
+    lastPulse: 0,
+    dpr: 1,
+    viewW: 390,
+    viewH: 844,
+    stadiumCache: null,
+    cacheKey: '',
+    hudCache: ''
+  };
+
+  const els = {
+    feelIntro: document.getElementById('feel-intro'),
+    splash: document.getElementById('splash'),
+    splashProgress: document.getElementById('splash-progress'),
+    menu: document.getElementById('menu'),
+    pauseModal: document.getElementById('pause-modal'),
+    banner: document.getElementById('banner'),
+    homeDot: document.getElementById('home-dot'),
+    homeTag: document.getElementById('home-tag'),
+    awayDot: document.getElementById('away-dot'),
+    awayTag: document.getElementById('away-tag'),
+    scoreHome: document.getElementById('score-home'),
+    scoreAway: document.getElementById('score-away'),
+    clock: document.getElementById('match-clock'),
+    staminaFill: document.getElementById('stamina-fill'),
+    staminaPct: document.getElementById('stamina-pct'),
+    btnAudio: document.getElementById('btn-audio'),
+    btnResume: document.getElementById('btn-resume'),
+    ballPulse: document.getElementById('ball-pulse'),
+    pauseTitle: document.getElementById('pause-title'),
+    pauseScore: document.getElementById('pause-score'),
+    pauseSummary: document.getElementById('pause-summary')
+  };
+
+  function seedDust() {
+    const layer = document.getElementById('dust-layer');
+    for (let i = 0; i < 18; i++) {
+      const d = document.createElement('span');
+      d.className = 'dust';
+      d.style.left = `${Math.random() * 100}%`;
+      d.style.animationDuration = `${4 + Math.random() * 5}s`;
+      d.style.animationDelay = `${Math.random() * 4}s`;
+      d.style.width = d.style.height = `${2 + Math.random() * 3}px`;
+      layer.appendChild(d);
+    }
+  }
+
+  function buildFans() {
+    const fans = [];
+    const perSide = 30;
+    const topY = -PITCH_H / 2 - 44;
+    const botY = PITCH_H / 2 + 44;
+    for (let i = 0; i < perSide; i++) {
+      const t = (i + 0.5) / perSide;
+      const x = -PITCH_W / 2 + 24 + t * (PITCH_W - 48);
+      const isHome = i < perSide / 2;
+      fans.push({ x, y: topY + (i % 2) * 14, team: isHome ? 'home' : 'away', phase: i * 0.73, hasFlag: i % 3 === 0 });
+      fans.push({ x, y: botY - (i % 2) * 14, team: isHome ? 'home' : 'away', phase: i * 0.59 + 1.2, hasFlag: i % 3 === 1 });
+    }
+    state.fans = fans;
+  }
+
+  function setBanner(text, sec = 1.4) {
+    els.banner.textContent = text;
+    els.banner.classList.add('show');
+    state.bannerTimer = sec;
+  }
+
+  function pulseBall(label) {
+    els.ballPulse.textContent = label;
+    state.lastPulse = 0.35;
+  }
+
+  function buildStadiumCache() {
+    const key = `${PITCH_W}x${PITCH_H}`;
+    if (state.stadiumCache && state.cacheKey === key) return;
+    const c = document.createElement('canvas');
+    c.width = PITCH_W + MARGIN_X * 2;
+    c.height = PITCH_H + MARGIN_Y * 2;
+    const g = c.getContext('2d');
+
+    g.fillStyle = '#0e241b';
+    g.fillRect(0, 0, c.width, c.height);
+
+    const stripes = 12;
+    const sw = PITCH_W / stripes;
+    for (let i = 0; i < stripes; i++) {
+      g.fillStyle = i % 2 === 0 ? '#1f7a4c' : '#248754';
+      g.fillRect(MARGIN_X + i * sw, MARGIN_Y, sw + 1, PITCH_H);
+    }
+
+    g.strokeStyle = 'rgba(242, 248, 244, 0.85)';
+    g.lineWidth = 4;
+    g.strokeRect(MARGIN_X, MARGIN_Y, PITCH_W, PITCH_H);
+
+    g.beginPath();
+    g.moveTo(MARGIN_X + PITCH_W / 2, MARGIN_Y);
+    g.lineTo(MARGIN_X + PITCH_W / 2, MARGIN_Y + PITCH_H);
+    g.stroke();
+    g.beginPath();
+    g.arc(MARGIN_X + PITCH_W / 2, MARGIN_Y + PITCH_H / 2, 92, 0, Math.PI * 2);
+    g.stroke();
+
+    const boxW = 165, boxH = 380;
+    g.strokeRect(MARGIN_X, MARGIN_Y + (PITCH_H - boxH) / 2, boxW, boxH);
+    g.strokeRect(MARGIN_X + PITCH_W - boxW, MARGIN_Y + (PITCH_H - boxH) / 2, boxW, boxH);
+
+    const goalD = 54;
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    g.fillRect(MARGIN_X - goalD, MARGIN_Y + (PITCH_H - GOAL_H) / 2, goalD, GOAL_H);
+    g.strokeRect(MARGIN_X - goalD, MARGIN_Y + (PITCH_H - GOAL_H) / 2, goalD, GOAL_H);
+    g.fillRect(MARGIN_X + PITCH_W, MARGIN_Y + (PITCH_H - GOAL_H) / 2, goalD, GOAL_H);
+    g.strokeRect(MARGIN_X + PITCH_W, MARGIN_Y + (PITCH_H - GOAL_H) / 2, goalD, GOAL_H);
+
+    state.stadiumCache = c;
+    state.cacheKey = key;
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    state.viewW = Math.max(320, rect.width || window.innerWidth);
+    state.viewH = Math.max(480, rect.height || window.innerHeight);
+    const isPortrait = state.viewH > state.viewW;
+    state.dpr = Math.min(window.devicePixelRatio || 1, isPortrait ? 1.5 : 2.0);
+    canvas.width = Math.round(state.viewW * state.dpr);
+    canvas.height = Math.round(state.viewH * state.dpr);
+    buildStadiumCache();
+  }
+
+  function createSquad(team, count) {
+    const list = [];
+    const roles = team === 'home'
+      ? [[-460, 0], [-240, -170], [-240, 170], [-90, -80], [-90, 80]]
+      : [[460, 0], [240, -170], [240, 170], [90, -80], [90, 80]];
+    for (let i = 0; i < count; i++) {
+      const [hx, hy] = roles[i % roles.length];
+      list.push({
+        team, idx: i, x: hx, y: hy, vx: 0, vy: 0,
+        hx, hy, stamina: 100, facing: team === 'home' ? 0 : Math.PI
+      });
+    }
+    return list;
+  }
+
+  function resetPositions(kickoffTeam = 'home') {
+    const home = createSquad('home', state.size);
+    const away = createSquad('away', state.size);
+    state.players = [...home, ...away];
+    state.activeIdx = 1 % home.length;
+    state.ball = {
+      x: kickoffTeam === 'home' ? -24 : 24,
+      y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, angle: 0, owner: -1, cooldown: 0
+    };
+    state.trail = [];
+    state.resetTimer = 0;
+    state.lastScorer = null;
+  }
+
+  function startMatch() {
+    state.scoreHome = 0;
+    state.scoreAway = 0;
+    state.timeLeft = state.duration;
+    state.mode = 'playing';
+    resetPositions('home');
+    els.btnResume.textContent = 'RESUME';
+    els.menu.classList.add('hidden');
+    els.pauseModal.classList.add('hidden');
+    setBanner('KICK OFF', 1.3);
+    sfx.whistle();
+  }
+
+  function getActivePlayer() {
+    return state.players[state.activeIdx] || state.players[0];
+  }
+
+  function switchTeammate() {
+    const ball = state.ball;
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < state.size; i++) {
+      const p = state.players[i];
+      const d = Math.hypot(p.x - ball.x, p.y - ball.y);
+      if (d < bestDist) { bestDist = d; best = i; }
+    }
+    state.activeIdx = best;
+    sfx.menuClick(1);
+  }
+
+  function performPass(isLob) {
+    const p = getActivePlayer();
+    if (!p) return;
+    const ball = state.ball;
+    const distToBall = Math.hypot(ball.x - p.x, ball.y - p.y);
+    if (distToBall > 62 && ball.owner !== state.activeIdx) return;
+
+    let target = null;
+    let bestScore = -Infinity;
+    for (let i = 0; i < state.size; i++) {
+      if (i === state.activeIdx) continue;
+      const mate = state.players[i];
+      const dx = mate.x - p.x, dy = mate.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const dirX = state.joystick.active ? state.joystick.dx : Math.cos(p.facing);
+      const dirY = state.joystick.active ? state.joystick.dy : Math.sin(p.facing);
+      const align = (dx / d) * dirX + (dy / d) * dirY;
+      const score = align * 260 - Math.abs(d - 260) * 0.4;
+      if (score > bestScore) { bestScore = score; target = mate; }
+    }
+
+    let ang = p.facing;
+    let speed = isLob ? 540 : 460;
+    if (target) {
+      const lead = isLob ? 0.34 : 0.18;
+      const tx = target.x + target.vx * lead;
+      const ty = target.y + target.vy * lead;
+      ang = Math.atan2(ty - ball.y, tx - ball.x);
+      speed = Math.min(640, Math.max(360, Math.hypot(tx - ball.x, ty - ball.y) * 1.9));
+      state.activeIdx = target.idx;
+    }
+
+    ball.owner = -1;
+    ball.cooldown = 0.22;
+    ball.vx = Math.cos(ang) * speed;
+    ball.vy = Math.sin(ang) * speed;
+    ball.vz = isLob ? 220 : 25;
+    sfx.pass(isLob);
+    pulseBall(isLob ? 'LOB' : 'PASS');
+  }
+
+  function performShoot(power) {
+    const p = getActivePlayer();
+    if (!p) return;
+    const ball = state.ball;
+    const distToBall = Math.hypot(ball.x - p.x, ball.y - p.y);
+    if (distToBall > 68 && ball.owner !== state.activeIdx) return;
+
+    const goalX = PITCH_W / 2;
+    const aimY = state.joystick.active ? state.joystick.dy * (GOAL_H * 0.44) : (Math.random() - 0.5) * 90;
+    const ang = Math.atan2(aimY - ball.y, goalX - ball.x);
+    const spd = 560 + power * 360;
+
+    ball.owner = -1;
+    ball.cooldown = 0.25;
+    ball.vx = Math.cos(ang) * spd;
+    ball.vy = Math.sin(ang) * spd;
+    ball.vz = 110 + power * 230;
+    ball.spin = (Math.random() - 0.5) * 8;
+    state.cam.shake = Math.max(state.cam.shake, 5 + power * 8);
+    sfx.shoot(power);
+    pulseBall('SHOT');
+  }
+
+  function stepPhysics(dt) {
+    state.animTime += dt;
+    if (state.lastPulse > 0) {
+      state.lastPulse = Math.max(0, state.lastPulse - dt);
+      if (state.lastPulse === 0) els.ballPulse.textContent = 'BALL';
+    }
+    if (state.bannerTimer > 0) {
+      state.bannerTimer -= dt;
+      if (state.bannerTimer <= 0) els.banner.classList.remove('show');
+    }
+
+    if (state.mode !== 'playing') return;
+
+    if (state.resetTimer > 0) {
+      state.resetTimer -= dt;
+      if (state.resetTimer <= 0) {
+        const nextKick = state.lastScorer === 'home' ? 'away' : 'home';
+        resetPositions(nextKick);
+        setBanner('KICK OFF', 1.1);
+        sfx.whistle();
+      }
+      return;
+    }
+
+    state.timeLeft = Math.max(0, state.timeLeft - dt);
+    if (state.timeLeft === 0) {
+      if (state.scoreHome === state.scoreAway) {
+        // Level: 30 seconds of extra time, repeated until someone leads
+        state.timeLeft = 30;
+        state.lastScorer = null;
+        state.resetTimer = 2.5;
+        setBanner('TIE! EXTRA TIME', 2.4);
+        sfx.whistle();
+        return;
+      }
+      const home = CLUBS[state.homeClub];
+      const away = CLUBS[state.awayClub];
+      state.mode = 'gameover';
+      els.pauseTitle.textContent = 'FULL TIME';
+      els.pauseScore.textContent = `${home.tag} ${state.scoreHome} - ${state.scoreAway} ${away.tag}`;
+      els.pauseSummary.textContent = state.scoreHome > state.scoreAway
+        ? `${home.name} wins!`
+        : state.scoreHome < state.scoreAway
+          ? `${away.name} took the win. Rematch?`
+          : `Level between ${home.name} and ${away.name}.`;
+      els.btnResume.textContent = 'REMATCH';
+      const winner = state.scoreHome > state.scoreAway ? home : away;
+      const show = document.getElementById('win-show');
+      document.getElementById('win-name').textContent = `${winner.name.toUpperCase()} WON`;
+      els.banner.classList.remove('show');
+      sfx.fullTime();
+      // Let the referee blow before the winner screen covers the pitch
+      setTimeout(() => { show.classList.remove('hidden'); sfx.goal(); }, 2000);
+      setTimeout(() => {
+        show.classList.add('hidden');
+        els.pauseModal.classList.remove('hidden');
+      }, 6500);
+      return;
+    }
+
+    if (state.shootHold.active) {
+      state.shootHold.power = Math.min(1, (performance.now() - state.shootHold.start) / 750);
+    }
+
+    const ball = state.ball;
+    const diffMult = state.diff === 'easy' ? 0.78 : state.diff === 'legend' ? 1.12 : 0.96;
+
+    for (let i = 0; i < state.players.length; i++) {
+      const p = state.players[i];
+      const isUser = i === state.activeIdx;
+      let dirX = 0, dirY = 0, sprint = false;
+
+      if (isUser) {
+        if (state.joystick.active) {
+          dirX = state.joystick.dx;
+          dirY = state.joystick.dy;
+        }
+        sprint = state.runHeld || Math.hypot(dirX, dirY) > 0.92;
+      } else {
+        const ownGoalX = p.team === 'home' ? -PITCH_W / 2 : PITCH_W / 2;
+        const isKeeper = p.idx === 0;
+        if (isKeeper) {
+          const tx = ownGoalX + (p.team === 'home' ? 42 : -42);
+          const ty = Math.max(-GOAL_H * 0.42, Math.min(GOAL_H * 0.42, ball.y * 0.65));
+          dirX = tx - p.x; dirY = ty - p.y;
+        } else {
+          const distBall = Math.hypot(ball.x - p.x, ball.y - p.y);
+          // Only the closest away outfielder chases, so team-mates stay free for a pass
+          const you = getActivePlayer();
+          // One player per side goes for the ball; the rest keep their shape
+          const chase = !state.players.some((m) => m !== p && m !== you && m.team === p.team && m.idx !== 0 && Math.hypot(ball.x - m.x, ball.y - m.y) < distBall)
+            && (p.team === 'away' || (distBall < 420 && Math.hypot(ball.x - you.x, ball.y - you.y) > 70));
+          const tx = chase ? ball.x : p.hx + ball.x * 0.25;
+          const ty = chase ? ball.y : p.hy + ball.y * 0.2;
+          dirX = tx - p.x; dirY = ty - p.y;
+        }
+      }
+
+      const len = Math.hypot(dirX, dirY);
+      if (len > (isUser ? 0.15 : 8)) {
+        dirX /= len; dirY /= len;
+        if (sprint && p.stamina > 4) {
+          p.stamina = Math.max(0, p.stamina - 28 * dt);
+        } else {
+          p.stamina = Math.min(100, p.stamina + 14 * dt);
+        }
+        const baseSpd = p.team === 'home' ? 235 : 220 * diffMult;
+        const spd = baseSpd * (sprint && p.stamina > 4 ? 1.24 : 1.0);
+        p.vx += (dirX * spd - p.vx) * Math.min(1, dt * 10);
+        p.vy += (dirY * spd - p.vy) * Math.min(1, dt * 10);
+        p.facing = Math.atan2(p.vy, p.vx);
+      } else {
+        p.stamina = Math.min(100, p.stamina + 18 * dt);
+        p.vx *= Math.pow(0.08, dt);
+        p.vy *= Math.pow(0.08, dt);
+      }
+
+      p.x = Math.max(-PITCH_W / 2 + 16, Math.min(PITCH_W / 2 - 16, p.x + p.vx * dt));
+      p.y = Math.max(-PITCH_H / 2 + 16, Math.min(PITCH_H / 2 - 16, p.y + p.vy * dt));
+
+      if (ball.cooldown <= 0) {
+        const d = Math.hypot(ball.x - p.x, ball.y - p.y);
+        if (d < 25 && ball.z < 36) {
+          const pushAng = Math.atan2(ball.y - p.y, ball.x - p.x);
+          const pSpd = Math.hypot(p.vx, p.vy);
+          ball.vx = p.vx * 1.15 + Math.cos(pushAng) * (90 + pSpd * 0.35);
+          ball.vy = p.vy * 1.15 + Math.sin(pushAng) * (90 + pSpd * 0.35);
+          ball.cooldown = 0.11;
+          if (isUser) { sfx.touch(); pulseBall('TAP'); }
+          if (p.team === 'away' && p.idx !== 0 && Math.random() < 0.08 * diffMult) {
+            const a = Math.atan2(-ball.y, -PITCH_W / 2 - ball.x);
+            ball.vx = Math.cos(a) * 520; ball.vy = Math.sin(a) * 520; ball.vz = 90;
+            ball.cooldown = 0.35;
+          } else if (p.team === 'away' && (p.idx === 0 || Math.random() < 0.4 * diffMult)) {
+            // Pass to a team-mate, preferring one further up the pitch
+            let mate = null, best = -Infinity;
+            for (const m of state.players) {
+              if (m === p || m.team !== 'away' || m.idx === 0) continue;
+              const md = Math.hypot(m.x - p.x, m.y - p.y);
+              const score = -m.x - Math.abs(md - 260) * 0.4;
+              if (md > 90 && score > best) { best = score; mate = m; }
+            }
+            if (mate) {
+              const tx = mate.x + mate.vx * 0.18, ty = mate.y + mate.vy * 0.18;
+              const a = Math.atan2(ty - ball.y, tx - ball.x);
+              const s = Math.min(640, Math.max(360, Math.hypot(tx - ball.x, ty - ball.y) * 1.9));
+              ball.vx = Math.cos(a) * s; ball.vy = Math.sin(a) * s; ball.vz = 25;
+              ball.cooldown = 0.3;
+              sfx.pass(false);
+            }
+          } else if (p.team === 'home' && !isUser && p.idx !== 0) {
+            // A team-mate who wins the ball plays it to you
+            const you = getActivePlayer();
+            const d2 = Math.hypot(you.x - ball.x, you.y - ball.y);
+            if (d2 > 60) {
+              const a = Math.atan2(you.y - ball.y, you.x - ball.x);
+              const s = Math.min(640, Math.max(360, d2 * 1.9));
+              ball.vx = Math.cos(a) * s; ball.vy = Math.sin(a) * s; ball.vz = 25;
+              ball.cooldown = 0.3;
+              sfx.pass(false);
+            }
+          }
+        }
+      }
+    }
+
+    if (ball.cooldown > 0) ball.cooldown = Math.max(0, ball.cooldown - dt);
+    const perpX = -ball.vy, perpY = ball.vx;
+    ball.vx += perpX * ball.spin * 0.0022 * dt;
+    ball.vy += perpY * ball.spin * 0.0022 * dt;
+    ball.spin *= Math.pow(0.2, dt);
+
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    ball.z += ball.vz * dt;
+    ball.vz -= 620 * dt;
+    if (ball.z < 0) {
+      ball.z = 0;
+      if (Math.abs(ball.vz) > 85) { ball.vz = -ball.vz * 0.45; sfx.touch(); }
+      else ball.vz = 0;
+    }
+    const damp = Math.pow(0.32, dt);
+    ball.vx *= damp; ball.vy *= damp;
+    ball.angle += Math.hypot(ball.vx, ball.vy) * dt * 0.04;
+
+    if (Math.hypot(ball.vx, ball.vy) > 260) {
+      state.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+      if (state.trail.length > 10) state.trail.shift();
+    } else if (state.trail.length) {
+      state.trail.shift();
+    }
+
+    const halfGoal = GOAL_H / 2;
+    if (state.resetTimer <= 0 && Math.abs(ball.y) < halfGoal && ball.z < 58) {
+      if (ball.x > PITCH_W / 2 + 8) {
+        state.scoreHome++;
+        state.lastScorer = 'home';
+        state.resetTimer = 2.0;
+        state.cam.shake = 12;
+        setBanner(`GOAL! ${CLUBS[state.homeClub].tag}`, 1.9);
+        sfx.goal();
+        return;
+      }
+      if (ball.x < -PITCH_W / 2 - 8) {
+        state.scoreAway++;
+        state.lastScorer = 'away';
+        state.resetTimer = 2.0;
+        state.cam.shake = 12;
+        setBanner(`GOAL! ${CLUBS[state.awayClub].tag}`, 1.9);
+        sfx.goal();
+        return;
+      }
+    }
+
+    if (ball.y < -PITCH_H / 2 + 10) { ball.y = -PITCH_H / 2 + 10; ball.vy = Math.abs(ball.vy) * 0.72; }
+    if (ball.y > PITCH_H / 2 - 10) { ball.y = PITCH_H / 2 - 10; ball.vy = -Math.abs(ball.vy) * 0.72; }
+    if (Math.abs(ball.y) >= halfGoal && ball.z < 58) {
+      if (ball.x < -PITCH_W / 2 + 10) { ball.x = -PITCH_W / 2 + 10; ball.vx = Math.abs(ball.vx) * 0.72; }
+      if (ball.x > PITCH_W / 2 - 10) { ball.x = PITCH_W / 2 - 10; ball.vx = -Math.abs(ball.vx) * 0.72; }
+    }
+
+    // Referee trails the play, keeping a little distance
+    const ref = state.ref;
+    const refY = ball.y + (ball.y > 200 ? -100 : 100);
+    ref.x += (ball.x - 80 - ref.x) * Math.min(1, dt * 1.8);
+    ref.y += (refY - ref.y) * Math.min(1, dt * 1.8);
+
+    const active = getActivePlayer();
+    const targetX = ball.x * 0.55 + (active ? active.x * 0.2 : 0);
+    const targetY = ball.y * 0.55 + (active ? active.y * 0.2 : 0);
+    state.cam.x += (targetX - state.cam.x) * Math.min(1, dt * 6);
+    state.cam.y += (targetY - state.cam.y) * Math.min(1, dt * 6);
+    state.cam.shake = Math.max(0, state.cam.shake - dt * 28);
+  }
+
+  function syncHud() {
+    const secs = Math.ceil(state.timeLeft);
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(secs % 60).padStart(2, '0');
+    const active = getActivePlayer();
+    const stam = active ? Math.round(active.stamina) : 100;
+    const home = CLUBS[state.homeClub];
+    const away = CLUBS[state.awayClub];
+    const key = `${home.id}|${away.id}|${state.scoreHome}|${state.scoreAway}|${mm}:${ss}|${stam}|${sfx.enabled}`;
+    if (key === state.hudCache) return;
+    state.hudCache = key;
+    els.homeDot.style.background = home.primary;
+    els.homeTag.textContent = home.tag;
+    els.awayDot.style.background = away.primary;
+    els.awayTag.textContent = away.tag;
+    els.scoreHome.textContent = state.scoreHome;
+    els.scoreAway.textContent = state.scoreAway;
+    els.clock.textContent = `${mm}:${ss}`;
+    els.staminaPct.textContent = `${stam}%`;
+    els.staminaFill.style.width = `${stam}%`;
+    els.btnAudio.textContent = sfx.enabled ? 'AUDIO ON' : 'AUDIO OFF';
+  }
+
+  function renderFans() {
+    const home = CLUBS[state.homeClub];
+    const away = CLUBS[state.awayClub];
+    const celebrating = state.resetTimer > 0 && state.lastScorer !== null;
+    const t = state.animTime;
+
+    for (let i = 0; i < state.fans.length; i++) {
+      const f = state.fans[i];
+      const club = f.team === 'home' ? home : away;
+      const isCheering = celebrating && state.lastScorer === f.team;
+      const jump = isCheering
+        ? Math.abs(Math.sin(t * 11 + f.phase)) * 12
+        : Math.sin(t * 2.1 + f.phase) * 1.8;
+
+      const fx = f.x;
+      const fy = f.y - jump;
+
+      ctx.fillStyle = club.primary;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f1d2b6';
+      ctx.beginPath();
+      ctx.arc(fx, fy - 4.2, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isCheering && f.hasFlag) {
+        const wave = Math.sin(t * 14 + f.phase) * 5;
+        ctx.strokeStyle = '#e5e7eb';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(fx + 3, fy - 2);
+        ctx.lineTo(fx + 5 + wave * 0.4, fy - 19);
+        ctx.stroke();
+
+        ctx.fillStyle = club.accent;
+        ctx.beginPath();
+        ctx.moveTo(fx + 5 + wave * 0.4, fy - 19);
+        ctx.lineTo(fx + 18 + wave, fy - 15);
+        ctx.lineTo(fx + 5 + wave * 0.4, fy - 10);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  function render() {
+    const { viewW, viewH, dpr } = state;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#07110d';
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    if (!state.stadiumCache) buildStadiumCache();
+    const fullW = PITCH_W + MARGIN_X * 2;
+    const fullH = PITCH_H + MARGIN_Y * 2;
+    const isPortrait = viewH > viewW;
+    const fitScale = isPortrait
+      ? Math.max(viewW / fullW, (viewH * 0.56) / fullH) * 1.15
+      : Math.min(viewW / fullW, viewH / fullH) * 1.05;
+    const scale = Math.max(0.32, Math.min(1.35, fitScale));
+
+    const shakeX = (Math.random() - 0.5) * state.cam.shake;
+    const shakeY = (Math.random() - 0.5) * state.cam.shake;
+
+    ctx.save();
+    ctx.translate(viewW / 2 + shakeX, viewH / 2 + shakeY);
+    ctx.scale(scale, scale);
+    ctx.translate(-MARGIN_X - PITCH_W / 2 - state.cam.x * 0.65, -MARGIN_Y - PITCH_H / 2 - state.cam.y * 0.65);
+
+    ctx.drawImage(state.stadiumCache, 0, 0);
+    ctx.translate(MARGIN_X + PITCH_W / 2, MARGIN_Y + PITCH_H / 2);
+
+    renderFans();
+
+    for (let i = 0; i < state.trail.length; i++) {
+      const tr = state.trail[i];
+      ctx.fillStyle = `rgba(255,255,255,${(i + 1) / (state.trail.length * 3.5)})`;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y - tr.z * 0.4, 5 + i * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const homeClub = CLUBS[state.homeClub];
+    const awayClub = CLUBS[state.awayClub];
+
+    for (let i = 0; i < state.players.length; i++) {
+      const p = state.players[i];
+      const club = p.team === 'home' ? homeClub : awayClub;
+      const isActive = i === state.activeIdx;
+      if (isActive) {
+        ctx.strokeStyle = '#f5c451';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(p.x + 3, p.y + 6, 15, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = club.primary;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = club.accent;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    const r = state.ref;
+    const blowing = state.mode === 'gameover' || state.resetTimer > 0;
+    const dot = (x, y, size, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2); ctx.fill(); };
+    dot(r.x + 3, r.y + 6, 13, 'rgba(0,0,0,0.3)');
+    dot(r.x, r.y, 14, '#facc15');
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(r.x - 3, r.y - 13, 6, 26);
+    dot(r.x, r.y - 4, 6.5, '#d9a77f');
+    if (blowing) {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(r.x + 10, r.y);
+      ctx.lineTo(r.x + 22, r.y - 26);
+      ctx.stroke();
+      dot(r.x + 22, r.y - 28, 4, '#d9a77f');
+      dot(r.x + 7, r.y - 3, 3, '#e5e7eb');
+    }
+
+    const b = state.ball;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(b.x, b.y + 4, 9, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawBall(b.x, b.y - b.z * 0.45, 10 + b.z * 0.04, b.angle);
+
+    ctx.restore();
+
+    if (state.joystick.active) {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(state.joystick.ox, state.joystick.oy, 46, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(245,196,81,0.75)';
+      ctx.beginPath();
+      ctx.arc(state.joystick.cx, state.joystick.cy, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Touch / pointer joystick
+  canvas.addEventListener('pointerdown', (e) => {
+    sfx.unlock();
+    if (state.mode !== 'playing') return;
+    if (e.clientX < state.viewW * 0.62 && !state.joystick.active) {
+      state.joystick.active = true;
+      state.joystick.id = e.pointerId;
+      state.joystick.ox = state.joystick.cx = e.clientX;
+      state.joystick.oy = state.joystick.cy = e.clientY;
+      state.joystick.dx = state.joystick.dy = 0;
+    }
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!state.joystick.active || e.pointerId !== state.joystick.id) return;
+    const maxR = 46;
+    let dx = e.clientX - state.joystick.ox;
+    let dy = e.clientY - state.joystick.oy;
+    const d = Math.hypot(dx, dy);
+    if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+    state.joystick.cx = state.joystick.ox + dx;
+    state.joystick.cy = state.joystick.oy + dy;
+    state.joystick.dx = dx / maxR;
+    state.joystick.dy = dy / maxR;
+  });
+  const endJoy = (e) => {
+    if (state.joystick.active && e.pointerId === state.joystick.id) {
+      state.joystick.active = false;
+      state.joystick.id = null;
+      state.joystick.dx = state.joystick.dy = 0;
+    }
+  };
+  window.addEventListener('pointerup', endJoy);
+  window.addEventListener('pointercancel', endJoy);
+
+  // Action buttons with pointerleave safety releases
+  document.getElementById('btn-sw').addEventListener('pointerdown', (e) => { e.stopPropagation(); switchTeammate(); });
+
+  const btnRun = document.getElementById('btn-run');
+  btnRun.addEventListener('pointerdown', (e) => { e.stopPropagation(); sfx.unlock(); state.runHeld = true; btnRun.classList.add('active'); });
+  const releaseRun = () => { state.runHeld = false; btnRun.classList.remove('active'); };
+  btnRun.addEventListener('pointerup', releaseRun);
+  btnRun.addEventListener('pointercancel', releaseRun);
+  btnRun.addEventListener('pointerleave', releaseRun);
+
+  const btnPass = document.getElementById('btn-pass');
+  btnPass.addEventListener('pointerdown', (e) => {
+    e.stopPropagation(); sfx.unlock();
+    state.passHold = { active: true, start: performance.now() };
+    btnPass.classList.add('active');
+  });
+  const releasePass = () => {
+    if (!state.passHold.active) return;
+    const heldMs = performance.now() - state.passHold.start;
+    state.passHold.active = false;
+    btnPass.classList.remove('active');
+    performPass(heldMs > 280);
+  };
+  btnPass.addEventListener('pointerup', releasePass);
+  btnPass.addEventListener('pointercancel', releasePass);
+  btnPass.addEventListener('pointerleave', releasePass);
+
+  const btnShoot = document.getElementById('btn-shoot');
+  btnShoot.addEventListener('pointerdown', (e) => {
+    e.stopPropagation(); sfx.unlock();
+    state.shootHold = { active: true, start: performance.now(), power: 0.25 };
+    btnShoot.classList.add('active');
+  });
+  const releaseShoot = () => {
+    if (!state.shootHold.active) return;
+    const pwr = Math.max(0.25, Math.min(1, (performance.now() - state.shootHold.start) / 750));
+    state.shootHold.active = false;
+    btnShoot.classList.remove('active');
+    performShoot(pwr);
+  };
+  btnShoot.addEventListener('pointerup', releaseShoot);
+  btnShoot.addEventListener('pointercancel', releaseShoot);
+  btnShoot.addEventListener('pointerleave', releaseShoot);
+
+  // Club pickers with jersey-clash auto-swap
+  function syncClubButtons() {
+    document.querySelectorAll('#opts-home-club .opt-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.val === state.homeClub);
+    });
+    document.querySelectorAll('#opts-away-club .opt-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.val === state.awayClub);
+    });
+    syncHud();
+  }
+  document.querySelectorAll('#opts-home-club .opt-btn').forEach((b, idx) => {
+    b.addEventListener('click', () => {
+      const val = b.dataset.val;
+      if (val === state.awayClub) state.awayClub = state.homeClub;
+      state.homeClub = val;
+      storage.set('pitch_home_club', state.homeClub);
+      storage.set('pitch_away_club', state.awayClub);
+      syncClubButtons();
+      sfx.menuClick(idx);
+    });
+  });
+  document.querySelectorAll('#opts-away-club .opt-btn').forEach((b, idx) => {
+    b.addEventListener('click', () => {
+      const val = b.dataset.val;
+      if (val === state.homeClub) state.homeClub = state.awayClub;
+      state.awayClub = val;
+      storage.set('pitch_home_club', state.homeClub);
+      storage.set('pitch_away_club', state.awayClub);
+      syncClubButtons();
+      sfx.menuClick(idx);
+    });
+  });
+
+  function bindOptionGroup(containerId, key, cast) {
+    const wrap = document.getElementById(containerId);
+    const btns = Array.from(wrap.querySelectorAll('.opt-btn'));
+    btns.forEach((b, idx) => {
+      const val = cast(b.dataset.val);
+      b.classList.toggle('active', state[key] === val);
+      b.addEventListener('click', () => {
+        state[key] = val;
+        storage.set(
+          key === 'size' ? 'pitch_size' : key === 'diff' ? 'pitch_diff' : 'pitch_time',
+          val
+        );
+        btns.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        sfx.menuClick(idx);
+      });
+    });
+  }
+  bindOptionGroup('opts-size', 'size', Number);
+  bindOptionGroup('opts-diff', 'diff', String);
+  bindOptionGroup('opts-time', 'duration', Number);
+
+  // Match ball picker
+  const colourInput = document.getElementById('ball-colour');
+  state.ballStyle = storage.get('pitch_ball', 'classic');
+  colourInput.value = storage.get('pitch_ball_colour', '#ff5a1f');
+  const ballBtns = Array.from(document.querySelectorAll('#opts-ball .opt-btn'));
+  const pickBall = (val) => {
+    state.ballStyle = val;
+    storage.set('pitch_ball', val);
+    ballBtns.forEach((b) => b.classList.toggle('active', b.dataset.val === val));
+  };
+  ballBtns.forEach((b, idx) => b.addEventListener('click', () => { pickBall(b.dataset.val); sfx.menuClick(idx); }));
+  colourInput.addEventListener('input', () => { storage.set('pitch_ball_colour', colourInput.value); pickBall('custom'); });
+  pickBall(state.ballStyle);
+
+  function drawBall(x, y, radius, spin) {
+    const style = state.ballStyle;
+    const base = style === 'champion' ? '#172554' : style === 'custom' ? colourInput.value : '#ffffff';
+    const mark = style === 'champion' ? '#f5c451' : style === 'custom' ? '#ffffff' : '#0f172a';
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(spin);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fillStyle = base;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    if (style === 'league') {
+      ctx.lineWidth = radius * 0.34;
+      ['#7c3aed', '#ec4899', '#06b6d4'].forEach((colour, i) => {
+        ctx.rotate(Math.PI * 2 / 3);
+        ctx.strokeStyle = colour;
+        ctx.beginPath();
+        ctx.arc(radius * 0.8, 0, radius * 0.75, 1.6, 4.4);
+        ctx.stroke();
+      });
+    } else {
+      ctx.fillStyle = mark;
+      const s = radius * 0.34;
+      [[0, 0], [0.8, 0], [-0.4, 0.7], [-0.4, -0.7]].forEach(([px, py]) => {
+        const cx = px * radius, cy = py * radius;
+        ctx.beginPath();
+        if (style === 'champion') { ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); }
+        else ctx.arc(cx, cy, s * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Two-stage intro timers: 3s FEEL THE GAME -> 5s Eagle Splash -> 1.2s exit -> Menu
+  let feelTimer = null;
+  let splashTimer = null;
+  let splashExitTimer = null;
+  let splashTransitioning = false;
+
+  function startEagleSplash() {
+    state.mode = 'splash';
+    els.splash.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        els.splashProgress.classList.add('go');
+      });
+    });
+    splashTimer = setTimeout(() => {
+      if (state.mode === 'splash') finishSplashToMenu(false);
+    }, 5000);
+  }
+
+  function finishSplashToMenu(playClick = true) {
+    if (splashTransitioning) return;
+    splashTransitioning = true;
+    clearTimeout(feelTimer);
+    clearTimeout(splashTimer);
+    clearTimeout(splashExitTimer);
+    els.feelIntro.classList.add('hidden');
+    els.splash.classList.add('leaving');
+    splashExitTimer = setTimeout(() => {
+      els.splash.classList.add('hidden');
+      els.splash.classList.remove('leaving');
+      state.mode = 'menu';
+      els.pauseModal.classList.add('hidden');
+      els.menu.classList.remove('hidden');
+      splashTransitioning = false;
+      if (playClick) sfx.menuClick(2);
+    }, 1200);
+  }
+
+  function goToMenu() {
+    clearTimeout(feelTimer);
+    clearTimeout(splashTimer);
+    clearTimeout(splashExitTimer);
+    splashTransitioning = false;
+    state.mode = 'menu';
+    els.feelIntro.classList.add('hidden');
+    els.splash.classList.add('hidden');
+    els.splash.classList.remove('leaving');
+    els.pauseModal.classList.add('hidden');
+    els.menu.classList.remove('hidden');
+    sfx.menuClick(2);
+  }
+
+  els.splash.addEventListener('click', () => sfx.eagleCry());
+  document.getElementById('btn-skip-splash').addEventListener('click', (e) => {
+    e.stopPropagation();
+    finishSplashToMenu(true);
+  });
+  document.getElementById('btn-start').addEventListener('click', startMatch);
+
+  document.getElementById('btn-pause').addEventListener('click', () => {
+    if (state.mode !== 'playing') return;
+    state.mode = 'paused';
+    els.pauseTitle.textContent = 'PAUSED';
+    els.pauseScore.textContent = `${CLUBS[state.homeClub].tag} ${state.scoreHome} - ${state.scoreAway} ${CLUBS[state.awayClub].tag}`;
+    els.pauseSummary.textContent = 'Match paused.';
+    els.btnResume.textContent = 'RESUME';
+    els.pauseModal.classList.remove('hidden');
+    sfx.menuClick(0);
+  });
+  els.btnResume.addEventListener('click', () => {
+    if (state.mode === 'gameover') { startMatch(); return; }
+    state.mode = 'playing';
+    els.pauseModal.classList.add('hidden');
+    sfx.menuClick(1);
+  });
+  document.getElementById('btn-restart').addEventListener('click', startMatch);
+  document.getElementById('btn-to-menu').addEventListener('click', goToMenu);
+
+
+  els.btnAudio.addEventListener('click', () => {
+    sfx.enabled = !sfx.enabled;
+    storage.set('pitch_audio', sfx.enabled ? '1' : '0');
+    if (sfx.enabled) sfx.menuClick(2);
+    syncHud();
+  });
+
+  window.addEventListener('resize', resize);
+  seedDust();
+  buildFans();
+  resize();
+  resetPositions('home');
+  syncClubButtons();
+  syncHud();
+
+  // Hold Stage 1 ("FEEL THE GAME") for exactly 3 seconds, then fade to Stage 2
+  feelTimer = setTimeout(() => {
+    els.feelIntro.classList.add('leaving');
+    startEagleSplash();
+    setTimeout(() => {
+      els.feelIntro.classList.add('hidden');
+      els.feelIntro.classList.remove('leaving');
+    }, 700);
+  }, 3000);
+
+  let prevTime = performance.now();
+  let acc = 0;
+  function loop(now) {
+    const frameDt = Math.min(0.05, Math.max(0, (now - prevTime) / 1000));
+    prevTime = now;
+    acc += frameDt;
+    let steps = 0;
+    while (acc >= FIXED_DT && steps < 4) {
+      stepPhysics(FIXED_DT);
+      acc -= FIXED_DT;
+      steps++;
+    }
+    syncHud();
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
